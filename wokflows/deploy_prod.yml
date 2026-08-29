@@ -1,0 +1,50 @@
+name: Deploy Prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "DEPLOY PROD" (exact, case-sensitive) to proceed'
+        required: true
+
+jobs:
+  deploy-prod:
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST_PROD }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN_PROD }}
+    steps:
+      - name: Verify confirmation phrase
+        run: |
+          if [ "${{ github.event.inputs.confirm }}" != "DEPLOY PROD" ]; then
+            echo "Confirmation phrase did not match exactly. Aborting — nothing was deployed."
+            exit 1
+          fi
+          echo "Confirmed. Proceeding with prod deployment."
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: databricks/setup-cli@main
+
+      - name: Install smoke test dependencies
+        run: pip install pytest databricks-sdk==0.67.0
+
+      - name: Validate bundle
+        working-directory: bundle
+        run: databricks bundle validate --target prod
+
+      - name: Deploy bundle
+        working-directory: bundle
+        run: databricks bundle deploy --target prod
+
+      - name: Run environment bootstrap
+        working-directory: bundle
+        run: databricks bundle run stepright_environment_bootstrap --target prod
+
+      - name: Run smoke tests
+        working-directory: tests/smoke
+        run: pytest test_smoke.py -v -s
